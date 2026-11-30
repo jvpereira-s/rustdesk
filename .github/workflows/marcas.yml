@@ -178,7 +178,7 @@ jobs:
           python3 ./generate.py -f ../../rustdesk/ -o . -e "../../rustdesk/${MARCA_INTERNO}.exe"
           popd
           mkdir -p ./saida
-          mv ./target/release/rustdesk-portable-packer.exe "./saida/${MARCA_INTERNO}-${VERSION}.exe"
+          mv ./target/release/rustdesk-portable-packer.exe "./saida/${MARCA_INTERNO}.exe"
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
@@ -191,7 +191,7 @@ jobs:
           nuget restore msi.sln
           msbuild msi.sln -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
-          mv $msi.FullName "../../saida/$($env:MARCA_INTERNO)-$($env:VERSION).msi"
+          mv $msi.FullName "../../saida/$($env:MARCA_INTERNO).msi"
           popd
 
       - name: Upload
