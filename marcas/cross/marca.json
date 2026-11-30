@@ -2,5 +2,7 @@
   "marca": "cross",
   "nome": "Cross Remoto",
   "interno": "CrossRemoto",
-  "grupo": "Cross"
+  "grupo": "Cross",
+  "servidor": "centralsuporte.medalbrasil.com.br",
+  "api-server": "https://centralsuporte.medalbrasil.com.br/acesso-remoto"
 }

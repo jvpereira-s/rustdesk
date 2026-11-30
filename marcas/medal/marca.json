@@ -2,5 +2,7 @@
   "marca": "medal",
   "nome": "MEDAL Remoto",
   "interno": "MEDALRemoto",
-  "grupo": "MEDAL"
+  "grupo": "MEDAL",
+  "servidor": "centralsuporte.medalbrasil.com.br",
+  "api-server": "https://centralsuporte.medalbrasil.com.br/acesso-remoto"
 }

@@ -2,5 +2,7 @@
   "marca": "cibox",
   "nome": "Cibox Remoto",
   "interno": "CiboxRemoto",
-  "grupo": "Cibox"
+  "grupo": "Cibox",
+  "servidor": "centralsuporte.medalbrasil.com.br",
+  "api-server": "https://centralsuporte.medalbrasil.com.br/acesso-remoto"
 }
