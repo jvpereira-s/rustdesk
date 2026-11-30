@@ -38,10 +38,10 @@ def trocar(arquivo, pares):
     with open(caminho(arquivo), encoding='utf-8', newline='') as f:
         s = f.read()
     for padrao, novo in pares:
-        s2 = re.sub(padrao, lambda _m: novo, s, flags=re.M)
-        if s2 == s:
+        # conta ocorrências (não "mudou?"): rodar de novo sobre a árvore já trocada é válido
+        s, n = re.subn(padrao, lambda _m: novo, s, flags=re.M)
+        if n == 0:
             raise SystemExit(f'{arquivo}: padrao nao encontrado: {padrao}')
-        s = s2
     with open(caminho(arquivo), 'w', encoding='utf-8', newline='') as f:
         f.write(s)
 
