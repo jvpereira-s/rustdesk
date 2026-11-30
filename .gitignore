@@ -77,3 +77,6 @@ Thumbs.db
 desktop.ini
 npm-debug.log*
 /libs/hbb_common/
+
+# arquivos das marcas (ícones e logos PNG/SVG) entram no repositório
+!marcas/**
