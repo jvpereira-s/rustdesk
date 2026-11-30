@@ -1227,6 +1227,20 @@ pub fn get_app_name() -> String {
     hbb_common::config::APP_NAME.read().unwrap().clone()
 }
 
+/// Nome mostrado ao usuário (atalhos, janelas, "Programas e Recursos"), que pode ter espaço,
+/// como "Cibox Remoto". O APP_NAME interno não pode ter espaço: o instalador o usa sem aspas
+/// em `sc create`, `sc stop` e `taskkill /IM`. Vem da chave "app-display-name" da configuração de
+/// marca (fica em HARD_SETTINGS); sem ela, é o APP_NAME.
+pub fn get_app_display_name() -> String {
+    hbb_common::config::HARD_SETTINGS
+        .read()
+        .unwrap()
+        .get("app-display-name")
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(get_app_name)
+}
+
 #[inline]
 pub fn is_rustdesk() -> bool {
     hbb_common::config::APP_NAME.read().unwrap().eq("RustDesk")
@@ -2507,6 +2521,15 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    // Marca embutida na compilação (marcas/<marca>/custom.txt, assinado pela nossa chave).
+    // Vai dentro do executável, então a cópia instalada continua com a marca e o servidor,
+    // sem depender de um custom.txt ao lado.
+    if let Some(data) = option_env!("RD_MARCA_CONFIG") {
+        if !data.trim().is_empty() {
+            read_custom_client(data.trim());
+            return;
+        }
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2609,7 +2632,8 @@ pub fn read_custom_client(config: &str) {
         log::error!("Failed to decode custom client config");
         return;
     };
-    const KEY: &str = "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=";
+    // Chave pública de assinatura das marcas Cibox/MEDAL/Cross (acesso-remoto/segredos/assinatura).
+    const KEY: &str = "YUo7ADnOTjUonP+ASvpF6CITOFR/aGIKaT6OlRLleGs=";
     let Some(pk) = get_rs_pk(KEY) else {
         log::error!("Failed to parse public key of custom client");
         return;

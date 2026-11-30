@@ -1147,7 +1147,9 @@ pub fn main_get_app_name() -> String {
 }
 
 pub fn main_get_app_name_sync() -> SyncReturn<String> {
-    SyncReturn(get_app_name())
+    // Usado em títulos e textos da tela: o nome com espaço. O assíncrono acima monta o caminho
+    // de instalação e continua com o nome interno.
+    SyncReturn(crate::get_app_display_name())
 }
 
 pub fn main_uri_prefix_sync() -> SyncReturn<String> {
