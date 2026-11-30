@@ -60,3 +60,20 @@ flutter/web/
 /third_party/libdrmtap/
 # Local git worktrees
 .worktrees/
+
+# --- sincronia-github (automático) ---
+node_modules/
+.next/
+.env.*
+!.env.example
+!.env.sample
+!.env.exemplo
+!.env.modelo
+*.pem
+*.key
+*.pfx
+*.p12
+Thumbs.db
+desktop.ini
+npm-debug.log*
+/libs/hbb_common/
