@@ -1,5 +1,6 @@
 {
   "marca": "cibox",
   "nome": "Cibox Remoto",
-  "interno": "CiboxRemoto"
+  "interno": "CiboxRemoto",
+  "grupo": "Cibox"
 }
