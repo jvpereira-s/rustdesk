@@ -252,7 +252,7 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn get_view_style(&self) -> String {
-        self.lc.read().unwrap().view_style.clone()
+        self.lc.read().unwrap().get_effective_view_style()
     }
 
     pub fn get_scroll_style(&self) -> String {

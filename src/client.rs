@@ -3092,8 +3092,27 @@ impl LoginConfigHandler {
     /// * `value` - The view style to be saved.
     pub fn save_view_style(&mut self, value: String) {
         let mut config = self.load_config();
+        if self.is_brand_desktop() {
+            config
+                .options
+                .insert(VIEW_STYLE_CHOSEN_OPTION.to_owned(), "Y".to_owned());
+        }
         config.view_style = value;
         self.save_config(config);
+    }
+
+    fn is_brand_desktop(&self) -> bool {
+        cfg!(windows)
+            && self.conn_type == ConnType::DEFAULT_CONN
+            && is_brand_app_name(&config::APP_NAME.read().unwrap())
+    }
+
+    pub fn get_effective_view_style(&self) -> String {
+        effective_view_style(
+            &self.view_style,
+            self.options.contains_key(VIEW_STYLE_CHOSEN_OPTION),
+            self.is_brand_desktop(),
+        )
     }
 
     /// Save keyboard mode to the current config.
@@ -4580,6 +4599,40 @@ pub fn handle_login_error(
             interface.msgbox("error", "Login Error", err, "");
         }
         false
+    }
+}
+
+// Distinguishes an explicit "original" choice from the old default, which brand builds show as adaptive.
+const VIEW_STYLE_CHOSEN_OPTION: &str = "view-style-chosen";
+
+fn is_brand_app_name(app_name: &str) -> bool {
+    matches!(
+        app_name,
+        "MEDALRemoto" | "CiboxRemoto" | "CrossRemoto" | "CentralSuporte"
+    )
+}
+
+fn effective_view_style(stored: &str, chosen: bool, brand_desktop: bool) -> String {
+    if brand_desktop && !chosen && stored == "original" {
+        "adaptive".to_owned()
+    } else {
+        stored.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod effective_view_style_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_original_is_adaptive_on_brand_desktop() {
+        assert_eq!(effective_view_style("original", false, true), "adaptive");
+        assert_eq!(effective_view_style("original", true, true), "original");
+        assert_eq!(effective_view_style("original", false, false), "original");
+        assert_eq!(effective_view_style("custom", false, true), "custom");
+        assert_eq!(effective_view_style("adaptive", false, true), "adaptive");
+        assert!(is_brand_app_name("CentralSuporte"));
+        assert!(!is_brand_app_name("RustDesk"));
     }
 }
 
