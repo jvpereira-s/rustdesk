@@ -1749,10 +1749,12 @@ impl<T: InvokeUiSession> Remote<T> {
                     if lr.has_peer_info() && self.handler.is_default()
                         && peer.is_secured() && !support_key.is_empty()
                     {
-                        let lc = self.handler.lc.read().unwrap();
-                        self.support_key = crate::support_session::remember_key(
-                            lc.get_id(), lc.session_id, &support_key,
-                        );
+                        if let Some(host) = self.trusted_device.authenticated_host_key() {
+                            let lc = self.handler.lc.read().unwrap();
+                            self.support_key = crate::support_session::remember_key(
+                                lc.get_id(), lc.session_id, host, &support_key,
+                            );
+                        }
                     }
                     self.trusted_device.respond(lr, &self.handler).await.union
                 } {

@@ -3956,7 +3956,7 @@ impl LoginConfigHandler {
 
     pub fn get_conn_token(&self) -> Option<String> {
         let support_session = self.conn_type == ConnType::DEFAULT_CONN
-            && crate::support_session::client_key(&self.id, self.session_id).is_some();
+            && crate::support_session::client_key(&self.id, self.session_id, None).is_some();
         if self.password.is_empty() && !support_session {
             return None;
         }
@@ -3969,7 +3969,7 @@ impl LoginConfigHandler {
         .ok()
     }
 
-    fn support_session_proof(&self) -> Option<Vec<u8>> {
+    fn support_session_proof(&self, host: crate::support_session::HostKey) -> Option<Vec<u8>> {
         use crate::support_session::{CAMERA, FILE, TERMINAL, TUNNEL};
         if !self.support_session {
             return None;
@@ -3981,7 +3981,7 @@ impl LoginConfigHandler {
             ConnType::PORT_FORWARD | ConnType::RDP => TUNNEL,
             _ => return None,
         };
-        let key = crate::support_session::client_key(&self.id, self.session_id)?;
+        let key = crate::support_session::client_key(&self.id, self.session_id, Some(host))?;
         crate::support_session::proof(&key, &self.hash.support_session_nonce, resource)
     }
 
@@ -4721,7 +4721,9 @@ pub async fn handle_hash(
     }
     if peer.is_secured()
         && !lc.read().unwrap().is_terminal_admin
-        && lc.read().unwrap().support_session_proof().is_some()
+        && trust.authenticated_host_key().is_some_and(|host| {
+            lc.read().unwrap().support_session_proof(host).is_some()
+        })
     {
         if let Err(error) = send_login(
             lc,
@@ -4888,12 +4890,12 @@ async fn send_login(
     let msg_out = {
         let lc = lc.read().unwrap();
         let mut msg_out = lc.create_login_msg(os_username, os_password, password);
-        if peer.is_secured() {
-            if let Some(proof) = lc.support_session_proof() {
-                let login = msg_out.mut_login_request();
-                login.password.clear();
-                login.support_session_proof = proof.into();
-            }
+        let login = msg_out.mut_login_request();
+        let host = trust.authenticated_host_key().filter(|_| peer.is_secured());
+        login.support_session &= host.is_some();
+        if let Some(proof) = host.and_then(|host| lc.support_session_proof(host)) {
+            login.password.clear();
+            login.support_session_proof = proof.into();
         }
         msg_out
     };
@@ -5295,6 +5297,7 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: b
                 && !text.to_lowercase().contains("manually")
                 && !text.to_lowercase().contains("restricted")
                 && !text.to_lowercase().contains("incoming only")
+                && !text.starts_with("Support session ")
                 && !text.to_lowercase().contains("not allowed")))
 }
 

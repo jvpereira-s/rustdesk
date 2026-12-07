@@ -19,6 +19,10 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn authenticated_host_key(&self) -> Option<crate::support_session::HostKey> {
+        self.credentials.as_ref()?.issuer.public_key
+    }
+
     pub async fn respond(
         &mut self,
         response: LoginResponse,

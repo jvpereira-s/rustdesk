@@ -11,7 +11,8 @@ pub const TUNNEL: u8 = 8;
 pub const NONCE_LEN: usize = 32;
 
 pub type Key = auth::Key;
-type ClientKeys = HashMap<(String, u64), Weak<Key>>;
+pub type HostKey = [u8; 32];
+type ClientKeys = HashMap<(String, u64), (HostKey, Weak<Key>)>;
 
 lazy_static::lazy_static! {
     static ref CLIENT_KEYS: Mutex<ClientKeys> = Default::default();
@@ -25,20 +26,21 @@ pub fn nonce() -> Vec<u8> {
     randombytes::randombytes(NONCE_LEN)
 }
 
-pub fn remember_key(id: &str, session: u64, bytes: &[u8]) -> Option<Arc<Key>> {
+pub fn remember_key(id: &str, session: u64, host: HostKey, bytes: &[u8]) -> Option<Arc<Key>> {
     let key = Arc::new(Key::from_slice(bytes)?);
     let mut keys = CLIENT_KEYS.lock().unwrap();
-    keys.retain(|_, key| key.strong_count() != 0);
-    keys.insert((id.to_owned(), session), Arc::downgrade(&key));
+    keys.retain(|_, (_, key)| key.strong_count() != 0);
+    keys.insert((id.to_owned(), session), (host, Arc::downgrade(&key)));
     Some(key)
 }
 
-pub fn client_key(id: &str, session: u64) -> Option<Arc<Key>> {
+pub fn client_key(id: &str, session: u64, host: Option<HostKey>) -> Option<Arc<Key>> {
     CLIENT_KEYS
         .lock()
         .unwrap()
         .get(&(id.to_owned(), session))
-        .and_then(Weak::upgrade)
+        .filter(|(original, _)| host.is_none() || host.as_ref() == Some(original))
+        .and_then(|(_, key)| key.upgrade())
 }
 
 fn signed_message(nonce: &[u8], resource: u8) -> [u8; NONCE_LEN + 1] {
@@ -89,11 +91,14 @@ mod tests {
     #[test]
     fn client_key_follows_the_live_remote_connection_and_exact_peer() {
         let key = new_key();
-        let live = remember_key("peer", 42, &key.0).unwrap();
-        assert!(client_key("peer", 42).is_some());
-        assert!(client_key("another-peer", 42).is_none());
-        assert!(client_key("peer", 43).is_none());
+        let host = [3; 32];
+        let live = remember_key("peer", 42, host, &key.0).unwrap();
+        assert!(client_key("peer", 42, None).is_some());
+        assert!(client_key("peer", 42, Some(host)).is_some());
+        assert!(client_key("peer", 42, Some([4; 32])).is_none());
+        assert!(client_key("another-peer", 42, Some(host)).is_none());
+        assert!(client_key("peer", 43, Some(host)).is_none());
         drop(live);
-        assert!(client_key("peer", 42).is_none());
+        assert!(client_key("peer", 42, Some(host)).is_none());
     }
 }

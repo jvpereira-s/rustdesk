@@ -279,8 +279,7 @@ lazy_static::lazy_static! {
 
 struct SupportGrant {
     key: crate::support_session::Key,
-    resources: u8,
-    lifetime: tokio::sync::watch::Sender<()>,
+    permissions: tokio::sync::watch::Sender<u8>,
 }
 
 struct SupportGrantOwner(SessionKey);
@@ -291,12 +290,48 @@ impl Drop for SupportGrantOwner {
     }
 }
 
-async fn support_parent_closed(lifetime: &mut Option<tokio::sync::watch::Receiver<()>>) {
+async fn support_permission_ended(
+    lifetime: &mut Option<tokio::sync::watch::Receiver<u8>>,
+    resource: u8,
+) {
     match lifetime {
         Some(lifetime) => {
-            let _ = lifetime.changed().await;
+            let _ = lifetime.wait_for(|permissions| *permissions & resource == 0).await;
         }
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod support_permission_tests {
+    use super::{support_permission_ended, SupportGrant, SupportGrantOwner, SessionKey, SUPPORT_GRANTS};
+    use crate::support_session::{self, CAMERA, FILE};
+
+    #[tokio::test]
+    async fn revoking_a_resource_leaves_other_resources_until_the_parent_closes() {
+        use hbb_common::futures::FutureExt;
+        let session = SessionKey {
+            peer_id: "test-support-permissions".to_owned(),
+            name: "Technician".to_owned(),
+            session_id: 1,
+        };
+        let (permissions, _) = tokio::sync::watch::channel(FILE | CAMERA);
+        let mut file = Some(permissions.subscribe());
+        let mut camera = Some(permissions.subscribe());
+        SUPPORT_GRANTS.lock().unwrap().insert(
+            session.clone(),
+            SupportGrant {
+                key: support_session::new_key(),
+                permissions,
+            },
+        );
+        let parent = SupportGrantOwner(session.clone());
+        SUPPORT_GRANTS.lock().unwrap()[&session].permissions.send_replace(CAMERA);
+        support_permission_ended(&mut file, FILE).await;
+        assert!(support_permission_ended(&mut camera, CAMERA).now_or_never().is_none());
+        drop(parent);
+        support_permission_ended(&mut camera, CAMERA).await;
+        assert!(!SUPPORT_GRANTS.lock().unwrap().contains_key(&session));
     }
 }
 
@@ -441,9 +476,9 @@ pub struct Connection {
     server_audit_file: String,
     controlled_context: Option<ControlledContext>,
     lr: LoginRequest,
-    support_offer: u8,
+    support_offer: Option<u8>,
     support_grant: Option<SupportGrantOwner>,
-    support_parent: Option<tokio::sync::watch::Receiver<()>>,
+    support_parent: Option<tokio::sync::watch::Receiver<u8>>,
     // Authentication retries may update credentials, but not the requested session scope.
     // A digest, so no peer-controlled strings are retained.
     login_scope: Option<[u8; 32]>,
@@ -657,7 +692,7 @@ impl Connection {
             server_audit_file: "".to_owned(),
             controlled_context,
             lr: Default::default(),
-            support_offer: 0,
+            support_offer: None,
             support_grant: None,
             support_parent: None,
             login_scope: None,
@@ -774,6 +809,7 @@ impl Connection {
         }
 
         loop {
+            let resource = conn.requested_support_resource();
             tokio::select! {
                 // biased; // video has higher priority // causing test_delay_timer failed while transferring big file
 
@@ -788,9 +824,9 @@ impl Connection {
                     conn.on_close("Timeout", true).await;
                     break;
                 }
-                _ = support_parent_closed(&mut conn.support_parent) => {
-                    conn.send_close_reason_no_retry("Support session ended").await;
-                    conn.on_close("support session ended", false).await;
+                _ = support_permission_ended(&mut conn.support_parent, resource) => {
+                    conn.send_close_reason_no_retry("Support session ended or permission denied").await;
+                    conn.on_close("support session ended or permission revoked", false).await;
                     break;
                 }
                 Some(data) = rx_from_cm.recv() => {
@@ -890,6 +926,7 @@ impl Connection {
                                 }
                             } else if &name == "file" {
                                 conn.file = enabled;
+                                conn.refresh_support_permissions();
                                 conn.send_permission(Permission::File, enabled).await;
                                 #[cfg(feature = "unix-file-copy-paste")]
                                 if !enabled {
@@ -1213,6 +1250,7 @@ impl Connection {
                     }
                 }
                 _ = second_timer.tick() => {
+                    conn.refresh_support_permissions();
                     if !conn.support_resource_still_allowed() {
                         conn.send_close_reason_no_retry("Support session permission revoked").await;
                         conn.on_close("support session permission revoked", false).await;
@@ -1394,7 +1432,7 @@ impl Connection {
             let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
             loop {
                 tokio::select! {
-                    _ = support_parent_closed(&mut self.support_parent) => {
+                    _ = support_permission_ended(&mut self.support_parent, crate::support_session::TUNNEL) => {
                         bail!("Support session ended");
                     }
                     Some(data) = rx_from_cm.recv() => {
@@ -1958,9 +1996,7 @@ impl Connection {
         if !self.check_trusted_device().await {
             return false;
         }
-        if self.support_parent.as_ref().is_some_and(|parent| parent.has_changed().is_err())
-            || !self.support_resource_still_allowed()
-        {
+        if !self.support_resource_still_allowed() {
             return false;
         }
         self.lr.trusted_device_v2_token.clear();
@@ -2440,14 +2476,15 @@ impl Connection {
     }
 
     fn try_start_cm(&mut self, peer_id: String, name: String, authorized: bool) {
-        if !authorized && self.is_remote() {
-            self.support_offer = if cfg!(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))
+        if !authorized && self.is_remote() && self.support_offer.is_none() {
+            let offer = if cfg!(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))
                 && self.lr.support_session && self.lr.session_id != 0 && self.stream.is_secured()
             {
                 self.support_resources()
             } else {
                 0
             };
+            self.support_offer = Some(offer);
         }
         self.send_to_cm(ipc::Data::Login {
             id: self.inner.id(),
@@ -2469,7 +2506,7 @@ impl Connection {
             block_input: self.block_input,
             privacy_mode: self.privacy_mode,
             from_switch: self.from_switch,
-            support_resources: self.support_offer,
+            support_resources: self.support_offer.unwrap_or_default() & self.support_resources(),
         });
     }
 
@@ -2482,7 +2519,9 @@ impl Connection {
             (TUNNEL, keys::OPTION_ENABLE_TUNNEL),
         ]
         .into_iter()
-        .filter(|(_, option)| Self::permission(option, &self.control_permissions))
+        .filter(|(resource, option)| {
+            (*resource != FILE || self.file) && Self::permission(option, &self.control_permissions)
+        })
         .fold(0, |mask, (resource, _)| mask | resource)
     }
 
@@ -2498,12 +2537,15 @@ impl Connection {
     }
 
     fn support_resource_still_allowed(&self) -> bool {
-        self.support_parent.is_none()
-            || self.requested_support_resource() & self.support_resources() != 0
+        let Some(parent) = self.support_parent.as_ref() else {
+            return true;
+        };
+        parent.has_changed().is_ok()
+            && self.requested_support_resource() & *parent.borrow() & self.support_resources() != 0
     }
 
     fn open_support_grant(&mut self) -> Vec<u8> {
-        let resources = self.support_offer & self.support_resources();
+        let resources = self.support_offer.unwrap_or_default() & self.support_resources();
         if resources == 0 || !self.stream.is_secured() {
             return Vec::new();
         }
@@ -2514,27 +2556,43 @@ impl Connection {
         };
         let key = crate::support_session::new_key();
         let bytes = key.0.to_vec();
-        let (lifetime, _) = tokio::sync::watch::channel(());
-        entry.insert(SupportGrant { key, resources, lifetime });
+        let (permissions, _) = tokio::sync::watch::channel(resources);
+        entry.insert(SupportGrant { key, permissions });
         self.support_grant = Some(SupportGrantOwner(session));
         bytes
     }
 
-    fn inherit_support_grant(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+    fn refresh_support_permissions(&self) {
+        let Some(owner) = self.support_grant.as_ref() else {
+            return;
+        };
+        let allowed = self.support_resources();
+        if let Some(grant) = SUPPORT_GRANTS.lock().unwrap().get(&owner.0) {
+            grant.permissions.send_if_modified(|permissions| {
+                let remaining = *permissions & allowed;
+                let changed = remaining != *permissions;
+                *permissions = remaining;
+                changed
+            });
+        }
+    }
+
+    fn inherit_support_grant(&self) -> Option<tokio::sync::watch::Receiver<u8>> {
         if !self.stream.is_secured() {
             return None;
         }
         let resource = self.requested_support_resource();
         let grants = SUPPORT_GRANTS.lock().unwrap();
         let grant = grants.get(&self.session_key())?;
-        (grant.resources & resource != 0
+        let permitted = *grant.permissions.borrow() & resource != 0;
+        (permitted
             && crate::support_session::verify(
                 &grant.key,
                 &self.hash.support_session_nonce,
                 resource,
                 &self.lr.support_session_proof,
             ))
-        .then(|| grant.lifetime.subscribe())
+        .then(|| grant.permissions.subscribe())
     }
 
     #[inline]
@@ -3027,6 +3085,9 @@ impl Connection {
     }
 
     async fn on_message(&mut self, msg: Message) -> bool {
+        if !self.support_resource_still_allowed() {
+            return false;
+        }
         if let Some(message::Union::Misc(misc)) = &msg.union {
             // Move the CloseReason forward, as this message needs to be received when unauthorized, especially for kcp.
             if let Some(misc::Union::CloseReason(s)) = &misc.union {
@@ -5501,6 +5562,7 @@ impl Connection {
 
     // The `reason` should be consistent with `check_if_retry` if not empty
     async fn send_close_reason_no_retry(&mut self, reason: &str) {
+        self.support_grant.take();
         let mut misc = Misc::new();
         if reason.is_empty() {
             misc.set_close_reason("Closed manually by the peer".to_string());
