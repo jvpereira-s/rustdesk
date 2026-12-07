@@ -2823,6 +2823,8 @@ impl PasswordSource {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct ConnToken {
+    #[serde(default)]
+    support_session: bool,
     password: Vec<u8>,
     password_source: PasswordSource,
     session_id: u64,
@@ -2831,6 +2833,7 @@ struct ConnToken {
 /// Login config handler for [`Client`].
 #[derive(Default)]
 pub struct LoginConfigHandler {
+    support_session: bool,
     id: String,
     pub conn_type: ConnType,
     pub is_terminal_admin: bool,
@@ -2969,6 +2972,7 @@ impl LoginConfigHandler {
             .flatten();
         let mut sid = 0;
         if let Some(token) = conn_token {
+            self.support_session = token.support_session;
             sid = token.session_id;
             self.password = token.password; // use as last password
             self.password_source = token.password_source;
@@ -3868,6 +3872,8 @@ impl LoginConfigHandler {
             os_login,
             hwid,
             avatar,
+            support_session: cfg!(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))
+                && self.conn_type == ConnType::DEFAULT_CONN,
             ..Default::default()
         };
         if self.skips_saved_password() {
@@ -3949,15 +3955,34 @@ impl LoginConfigHandler {
     }
 
     pub fn get_conn_token(&self) -> Option<String> {
-        if self.password.is_empty() {
+        let support_session = self.conn_type == ConnType::DEFAULT_CONN
+            && crate::support_session::client_key(&self.id, self.session_id).is_some();
+        if self.password.is_empty() && !support_session {
             return None;
         }
         serde_json::to_string(&ConnToken {
+            support_session,
             password: self.password.clone(),
             password_source: self.password_source.clone(),
             session_id: self.session_id,
         })
         .ok()
+    }
+
+    fn support_session_proof(&self) -> Option<Vec<u8>> {
+        use crate::support_session::{CAMERA, FILE, TERMINAL, TUNNEL};
+        if !self.support_session {
+            return None;
+        }
+        let resource = match self.conn_type {
+            ConnType::FILE_TRANSFER => FILE,
+            ConnType::VIEW_CAMERA => CAMERA,
+            ConnType::TERMINAL => TERMINAL,
+            ConnType::PORT_FORWARD | ConnType::RDP => TUNNEL,
+            _ => return None,
+        };
+        let key = crate::support_session::client_key(&self.id, self.session_id)?;
+        crate::support_session::proof(&key, &self.hash.support_session_nonce, resource)
     }
 
     pub fn get_id(&self) -> &str {
@@ -4694,6 +4719,23 @@ pub async fn handle_hash(
             return false;
         }
     }
+    if peer.is_secured()
+        && !lc.read().unwrap().is_terminal_admin
+        && lc.read().unwrap().support_session_proof().is_some()
+    {
+        if let Err(error) = send_login(
+            lc,
+            String::new(),
+            String::new(),
+            Vec::new(),
+            trust,
+            peer,
+        ).await {
+            interface.on_error(&error.to_string());
+            return false;
+        }
+        return true;
+    }
     // last password
     let mut password = lc.read().unwrap().password.clone();
     // preset password
@@ -4843,10 +4885,18 @@ async fn send_login(
     trust: &mut crate::trusted_devices::client::Session,
     peer: &mut Stream,
 ) -> ResultType<()> {
-    let msg_out = lc
-        .read()
-        .unwrap()
-        .create_login_msg(os_username, os_password, password);
+    let msg_out = {
+        let lc = lc.read().unwrap();
+        let mut msg_out = lc.create_login_msg(os_username, os_password, password);
+        if peer.is_secured() {
+            if let Some(proof) = lc.support_session_proof() {
+                let login = msg_out.mut_login_request();
+                login.password.clear();
+                login.support_session_proof = proof.into();
+            }
+        }
+        msg_out
+    };
     let msg_out = trust.login(msg_out).await?;
     peer.send(&msg_out).await
 }

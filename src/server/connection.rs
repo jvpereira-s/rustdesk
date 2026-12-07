@@ -273,6 +273,33 @@ pub struct SessionKey {
     session_id: u64,
 }
 
+lazy_static::lazy_static! {
+    static ref SUPPORT_GRANTS: Mutex<HashMap<SessionKey, SupportGrant>> = Default::default();
+}
+
+struct SupportGrant {
+    key: crate::support_session::Key,
+    resources: u8,
+    lifetime: tokio::sync::watch::Sender<()>,
+}
+
+struct SupportGrantOwner(SessionKey);
+
+impl Drop for SupportGrantOwner {
+    fn drop(&mut self) {
+        SUPPORT_GRANTS.lock().unwrap().remove(&self.0);
+    }
+}
+
+async fn support_parent_closed(lifetime: &mut Option<tokio::sync::watch::Receiver<()>>) {
+    match lifetime {
+        Some(lifetime) => {
+            let _ = lifetime.changed().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Session {
     last_recv_time: Arc<Mutex<Instant>>,
@@ -414,6 +441,9 @@ pub struct Connection {
     server_audit_file: String,
     controlled_context: Option<ControlledContext>,
     lr: LoginRequest,
+    support_offer: u8,
+    support_grant: Option<SupportGrantOwner>,
+    support_parent: Option<tokio::sync::watch::Receiver<()>>,
     // Authentication retries may update credentials, but not the requested session scope.
     // A digest, so no peer-controlled strings are retained.
     login_scope: Option<[u8; 32]>,
@@ -546,6 +576,11 @@ impl Connection {
         let hash = Hash {
             salt,
             challenge: Config::get_auto_password(6),
+            support_session_nonce: if stream.is_secured() {
+                crate::support_session::nonce().into()
+            } else {
+                Default::default()
+            },
             ..Default::default()
         };
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
@@ -622,6 +657,9 @@ impl Connection {
             server_audit_file: "".to_owned(),
             controlled_context,
             lr: Default::default(),
+            support_offer: 0,
+            support_grant: None,
+            support_parent: None,
             login_scope: None,
             peer_argb: 0u32,
             session_last_recv_time: None,
@@ -748,6 +786,11 @@ impl Connection {
                 }
                 _ = login_deadline(conn.authorized, started) => {
                     conn.on_close("Timeout", true).await;
+                    break;
+                }
+                _ = support_parent_closed(&mut conn.support_parent) => {
+                    conn.send_close_reason_no_retry("Support session ended").await;
+                    conn.on_close("support session ended", false).await;
                     break;
                 }
                 Some(data) = rx_from_cm.recv() => {
@@ -1170,6 +1213,11 @@ impl Connection {
                     }
                 }
                 _ = second_timer.tick() => {
+                    if !conn.support_resource_still_allowed() {
+                        conn.send_close_reason_no_retry("Support session permission revoked").await;
+                        conn.on_close("support session permission revoked", false).await;
+                        break;
+                    }
                     #[cfg(windows)]
                     conn.portable_check();
                     raii::AuthedConnID::check_wake_lock_on_setting_changed();
@@ -1346,6 +1394,9 @@ impl Connection {
             let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
             loop {
                 tokio::select! {
+                    _ = support_parent_closed(&mut self.support_parent) => {
+                        bail!("Support session ended");
+                    }
                     Some(data) = rx_from_cm.recv() => {
                         match data {
                             ipc::Data::Close => {
@@ -1382,6 +1433,9 @@ impl Connection {
                         }
                     },
                     _ = self.timer.tick() => {
+                        if !self.support_resource_still_allowed() {
+                            bail!("Support session permission revoked");
+                        }
                         if last_recv_time.elapsed() >= H1 {
                             bail!("Timeout");
                         }
@@ -1904,7 +1958,13 @@ impl Connection {
         if !self.check_trusted_device().await {
             return false;
         }
+        if self.support_parent.as_ref().is_some_and(|parent| parent.has_changed().is_err())
+            || !self.support_resource_still_allowed()
+        {
+            return false;
+        }
         self.lr.trusted_device_v2_token.clear();
+        self.lr.support_session_proof.clear();
         self.authorized = true;
         self.unauthorized_id = None;
         // One-time means gone once it has let a peer in, not once that peer
@@ -2190,6 +2250,13 @@ impl Connection {
         if !self.enroll_trusted_device(&mut res).await {
             return false;
         }
+        if self.conn_audit_primary_auth == ConnAuditPrimaryAuth::Click
+            && self.is_remote()
+            && res.has_peer_info()
+        {
+            let key = self.open_support_grant();
+            res.support_session_key = key.into();
+        }
         let mut msg_out = Message::new();
         msg_out.set_login_response(res);
         self.send(msg_out).await;
@@ -2373,6 +2440,15 @@ impl Connection {
     }
 
     fn try_start_cm(&mut self, peer_id: String, name: String, authorized: bool) {
+        if !authorized && self.is_remote() {
+            self.support_offer = if cfg!(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))
+                && self.lr.support_session && self.lr.session_id != 0 && self.stream.is_secured()
+            {
+                self.support_resources()
+            } else {
+                0
+            };
+        }
         self.send_to_cm(ipc::Data::Login {
             id: self.inner.id(),
             is_file_transfer: self.file_transfer.is_some(),
@@ -2393,7 +2469,72 @@ impl Connection {
             block_input: self.block_input,
             privacy_mode: self.privacy_mode,
             from_switch: self.from_switch,
+            support_resources: self.support_offer,
         });
+    }
+
+    fn support_resources(&self) -> u8 {
+        use crate::support_session::{CAMERA, FILE, TERMINAL, TUNNEL};
+        [
+            (FILE, keys::OPTION_ENABLE_FILE_TRANSFER),
+            (CAMERA, keys::OPTION_ENABLE_CAMERA),
+            (TERMINAL, keys::OPTION_ENABLE_TERMINAL),
+            (TUNNEL, keys::OPTION_ENABLE_TUNNEL),
+        ]
+        .into_iter()
+        .filter(|(_, option)| Self::permission(option, &self.control_permissions))
+        .fold(0, |mask, (resource, _)| mask | resource)
+    }
+
+    fn requested_support_resource(&self) -> u8 {
+        use crate::support_session::{CAMERA, FILE, TERMINAL, TUNNEL};
+        match self.lr.union.as_ref() {
+            Some(login_request::Union::FileTransfer(_)) => FILE,
+            Some(login_request::Union::ViewCamera(_)) => CAMERA,
+            Some(login_request::Union::Terminal(_)) => TERMINAL,
+            Some(login_request::Union::PortForward(_)) => TUNNEL,
+            None => 0,
+        }
+    }
+
+    fn support_resource_still_allowed(&self) -> bool {
+        self.support_parent.is_none()
+            || self.requested_support_resource() & self.support_resources() != 0
+    }
+
+    fn open_support_grant(&mut self) -> Vec<u8> {
+        let resources = self.support_offer & self.support_resources();
+        if resources == 0 || !self.stream.is_secured() {
+            return Vec::new();
+        }
+        let mut grants = SUPPORT_GRANTS.lock().unwrap();
+        let session = self.session_key();
+        let std::collections::hash_map::Entry::Vacant(entry) = grants.entry(session.clone()) else {
+            return Vec::new();
+        };
+        let key = crate::support_session::new_key();
+        let bytes = key.0.to_vec();
+        let (lifetime, _) = tokio::sync::watch::channel(());
+        entry.insert(SupportGrant { key, resources, lifetime });
+        self.support_grant = Some(SupportGrantOwner(session));
+        bytes
+    }
+
+    fn inherit_support_grant(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        if !self.stream.is_secured() {
+            return None;
+        }
+        let resource = self.requested_support_resource();
+        let grants = SUPPORT_GRANTS.lock().unwrap();
+        let grant = grants.get(&self.session_key())?;
+        (grant.resources & resource != 0
+            && crate::support_session::verify(
+                &grant.key,
+                &self.hash.support_session_nonce,
+                resource,
+                &self.lr.support_session_proof,
+            ))
+        .then(|| grant.lifetime.subscribe())
     }
 
     #[inline]
@@ -3040,7 +3181,22 @@ impl Connection {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
-            if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
+            if !lr.support_session_proof.is_empty() {
+                let Some(parent) = self.inherit_support_grant() else {
+                    self.send_login_error("Support session ended or permission denied").await;
+                    return false;
+                };
+                self.support_parent = Some(parent);
+                self.require_2fa.take();
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
+                if !self.send_logon_response_and_keep_alive().await {
+                    return false;
+                }
+                self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
+                if self.port_forward_socket.is_some() {
+                    return false;
+                }
+            } else if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -5306,6 +5462,7 @@ impl Connection {
             return;
         }
         self.closed = true;
+        self.support_grant.take();
         // If voice A,B -> C, and A,B has voice call
         // B disconnects, C will reset the voice call input.
         //

@@ -104,6 +104,7 @@ pub struct Remote<T: InvokeUiSession> {
     sent_close_reason: bool,
     cursor_dedupe: CursorDedupe,
     trusted_device: crate::trusted_devices::client::Session,
+    support_key: Option<Arc<crate::support_session::Key>>,
 }
 
 #[derive(Default)]
@@ -158,6 +159,7 @@ impl<T: InvokeUiSession> Remote<T> {
             sent_close_reason: false,
             cursor_dedupe: Default::default(),
             trusted_device: Default::default(),
+            support_key: None,
         }
     }
 
@@ -1742,12 +1744,18 @@ impl<T: InvokeUiSession> Remote<T> {
                         return false;
                     }
                 }
-                Some(message::Union::LoginResponse(lr)) => match self
-                    .trusted_device
-                    .respond(lr, &self.handler)
-                    .await
-                    .union
-                {
+                Some(message::Union::LoginResponse(mut lr)) => match {
+                    let support_key = std::mem::take(&mut lr.support_session_key);
+                    if lr.has_peer_info() && self.handler.is_default()
+                        && peer.is_secured() && !support_key.is_empty()
+                    {
+                        let lc = self.handler.lc.read().unwrap();
+                        self.support_key = crate::support_session::remember_key(
+                            lc.get_id(), lc.session_id, &support_key,
+                        );
+                    }
+                    self.trusted_device.respond(lr, &self.handler).await.union
+                } {
                     Some(login_response::Union::Error(err)) => {
                         if !self.handler.handle_login_error(&err) {
                             return false;

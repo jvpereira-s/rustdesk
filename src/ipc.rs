@@ -360,6 +360,8 @@ pub enum Data {
         block_input: bool,
         privacy_mode: bool,
         from_switch: bool,
+        #[serde(default)]
+        support_resources: u8,
     },
     ChatMessage {
         text: String,
