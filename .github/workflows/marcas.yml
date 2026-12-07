@@ -41,6 +41,11 @@ jobs:
     name: ${{ matrix.marca }}
     needs: [generate-bridge, topmost]
     runs-on: windows-2022
+    env:
+      # Assinatura de código MEDAL (certificado interno). Sem os secrets, o build manual sai
+      # sem assinatura e a tag de release falha.
+      WIN_SIGN_PFX_B64: ${{ secrets.WIN_SIGN_PFX_B64 }}
+      WIN_SIGN_PFX_SENHA: ${{ secrets.WIN_SIGN_PFX_SENHA }}
     strategy:
       fail-fast: false
       matrix:
@@ -169,6 +174,16 @@ jobs:
           # a configuração assinada precisa estar dentro da biblioteca
           grep -c "$(echo "$RD_MARCA_CONFIG" | cut -c1-40)" ./rustdesk/librustdesk.dll
 
+      - name: Exigir assinatura na release
+        if: startsWith(github.ref, 'refs/tags/marcas-') && env.WIN_SIGN_PFX_B64 == ''
+        run: |
+          Write-Error "release sem os secrets WIN_SIGN_PFX_B64/WIN_SIGN_PFX_SENHA"
+          exit 1
+
+      - name: Assinar o programa (exe e DLLs, antes de empacotar)
+        if: env.WIN_SIGN_PFX_B64 != ''
+        run: ./marcas/assinar.ps1 -Caminhos ./rustdesk -Recursivo
+
       - name: Instalador (executável único)
         shell: bash
         run: |
@@ -193,6 +208,17 @@ jobs:
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           mv $msi.FullName "../../saida/$($env:MARCA_INTERNO).msi"
           popd
+
+      - name: Assinar e conferir os instaladores
+        if: env.WIN_SIGN_PFX_B64 != ''
+        run: |
+          ./marcas/assinar.ps1 -Caminhos (Get-ChildItem ./saida -File | Where-Object Extension -in '.exe','.msi').FullName
+          # A raiz interna entra só neste runner descartável, para validar a cadeia como num PC
+          # da equipe que tenha instalado o certificado.
+          Import-Certificate -FilePath ./marcas/certificado/MEDAL-raiz-assinatura.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          ./marcas/conferir-assinatura.ps1 -Caminhos ./rustdesk -Recursivo
+          ./marcas/conferir-assinatura.ps1 -Caminhos ./saida
+          if (-not (Test-Path "./saida/$($env:MARCA_INTERNO).msi")) { Write-Error "MSI ausente"; exit 1 }
 
       - name: Upload
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
