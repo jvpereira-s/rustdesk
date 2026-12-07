@@ -2538,7 +2538,9 @@ impl Connection {
             Some(login_request::Union::ViewCamera(_)) => CAMERA,
             Some(login_request::Union::Terminal(_)) => TERMINAL,
             Some(login_request::Union::PortForward(_)) => TUNNEL,
-            None => 0,
+            // Desktop session or a login type this build does not know: never a support
+            // resource, so it can neither inherit nor keep a support grant.
+            _ => 0,
         }
     }
 
