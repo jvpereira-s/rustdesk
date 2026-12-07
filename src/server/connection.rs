@@ -1945,6 +1945,9 @@ impl Connection {
         if self.authorized {
             return true;
         }
+        if !self.support_resource_still_allowed() {
+            return false;
+        }
         if self.require_2fa.is_some() && !self.is_recent_session(true) && !self.from_switch {
             self.require_2fa.as_ref().map(|totp| {
                 let bot = crate::auth_2fa::TelegramBot::get();
@@ -2006,7 +2009,9 @@ impl Connection {
         // One-time means gone once it has let a peer in, not once that peer
         // leaves. This session's later logins come in on the password the
         // session remembers, so they are not affected.
-        password::update_temporary_password();
+        if self.support_parent.is_none() {
+            password::update_temporary_password();
+        }
         // Releases the budget `check_id_whitelist` charges against this address: only a peer
         // that got this far proved more than a self-reported id.
         self.clear_id_whitelist_failures();
@@ -2476,6 +2481,7 @@ impl Connection {
     }
 
     fn try_start_cm(&mut self, peer_id: String, name: String, authorized: bool) {
+        // Freeze the scope presented for approval. Settings can narrow it afterwards.
         if !authorized && self.is_remote() && self.support_offer.is_none() {
             let offer = if cfg!(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))
                 && self.lr.support_session && self.lr.session_id != 0 && self.stream.is_secured()
@@ -2583,6 +2589,7 @@ impl Connection {
         }
         let resource = self.requested_support_resource();
         let grants = SUPPORT_GRANTS.lock().unwrap();
+        // The peer supplies the session identifiers. Only the proof grants access.
         let grant = grants.get(&self.session_key())?;
         let permitted = *grant.permissions.borrow() & resource != 0;
         (permitted

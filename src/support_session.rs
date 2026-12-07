@@ -14,6 +14,8 @@ pub type Key = auth::Key;
 pub type HostKey = [u8; 32];
 type ClientKeys = HashMap<(String, u64), (HostKey, Weak<Key>)>;
 
+// Only the live desktop connection owns the key. The toolbar passes its session ID
+// through the existing connection token so Dart never receives the key.
 lazy_static::lazy_static! {
     static ref CLIENT_KEYS: Mutex<ClientKeys> = Default::default();
 }
