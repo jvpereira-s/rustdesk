@@ -1,0 +1,7 @@
+{
+  "marca": "central",
+  "nome": "Central de Suporte",
+  "interno": "CentralSuporte",
+  "servidor": "centralsuporte.medalbrasil.com.br",
+  "api-server": "https://centralsuporte.medalbrasil.com.br/acesso-remoto"
+}
