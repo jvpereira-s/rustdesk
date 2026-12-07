@@ -57,6 +57,20 @@ fn valid_rgba_dimensions(width: i32, height: i32, data_len: usize) -> Option<(us
     (data_len == expected_len).then_some((width, height))
 }
 
+/// Decodes PNG bytes into an RGBA clipboard image, so that it can be written in the
+/// standard Windows bitmap format as well. Returns `None` if the bytes are not a valid PNG.
+#[cfg(target_os = "windows")]
+fn png_to_rgba_image(png: &[u8]) -> Option<arboard::ImageData<'static>> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = (img.width() as usize, img.height() as usize);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(arboard::ImageData::rgba(width, height, img.into_raw().into()))
+}
+
 #[cfg(not(target_os = "android"))]
 const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
     ClipboardFormat::Text,
@@ -765,6 +779,13 @@ mod proto {
                 )))
             }
             Ok(ClipboardFormat::ImagePng) => {
+                // On Windows, arboard stores a PNG only under the private "image/png" format,
+                // which Paint, Office and most other apps do not read. Decode it to RGBA so
+                // arboard also writes the standard CF_DIBV5 (it still writes "image/png").
+                #[cfg(target_os = "windows")]
+                if let Some(rgba) = super::png_to_rgba_image(&data) {
+                    return Some(ClipboardData::Image(rgba));
+                }
                 Some(ClipboardData::Image(arboard::ImageData::png(data.into())))
             }
             Ok(ClipboardFormat::ImageSvg) => Some(ClipboardData::Image(arboard::ImageData::svg(
