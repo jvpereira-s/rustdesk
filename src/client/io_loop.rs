@@ -337,7 +337,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                         _ = self.timer.tick() => {
                             if last_recv_time.elapsed() >= SEC30 {
-                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                log::warn!("Transport timeout: no data from peer for 30s, closing session");
+                                self.handler.msgbox("error", "Connection Error", "The remote computer stopped responding", "");
                                 break;
                             }
                             if !self.read_jobs.is_empty() {

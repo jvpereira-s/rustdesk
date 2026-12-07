@@ -27,7 +27,10 @@ use uuid::Uuid;
 
 use crate::{
     check_port,
-    common::input::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP},
+    common::{
+        input::{MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_UP},
+        is_brand_app_name,
+    },
     create_symmetric_key_msg, decode_id_pk, decode_id_pk_dtls, dtls_fingerprint_bound, get_rs_pk,
     is_keyboard_mode_supported,
     kcp_stream::KcpStream,
@@ -4605,13 +4608,6 @@ pub fn handle_login_error(
 // Distinguishes an explicit "original" choice from the old default, which brand builds show as adaptive.
 const VIEW_STYLE_CHOSEN_OPTION: &str = "view-style-chosen";
 
-fn is_brand_app_name(app_name: &str) -> bool {
-    matches!(
-        app_name,
-        "MEDALRemoto" | "CiboxRemoto" | "CrossRemoto" | "CentralSuporte"
-    )
-}
-
 fn effective_view_style(stored: &str, chosen: bool, brand_desktop: bool) -> String {
     if brand_desktop && !chosen && stored == "original" {
         "adaptive".to_owned()
@@ -5366,6 +5362,16 @@ mod retry_tests {
             "error",
             "Connection Error",
             "Incoming only mode",
+            false,
+        ));
+    }
+
+    #[test]
+    fn remote_stopped_responding_is_retryable() {
+        assert!(check_if_retry(
+            "error",
+            "Connection Error",
+            "The remote computer stopped responding",
             false,
         ));
     }

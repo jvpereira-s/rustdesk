@@ -64,6 +64,32 @@ pub const DEFAULT_KEEP_ALIVE: i32 = 60_000;
 
 const MIN_VER_MULTI_UI_SESSION: &str = "1.2.4";
 
+pub fn is_brand_app_name(app_name: &str) -> bool {
+    matches!(
+        app_name,
+        "MEDALRemoto" | "CiboxRemoto" | "CrossRemoto" | "CentralSuporte"
+    )
+}
+
+pub fn is_brand_build() -> bool {
+    is_brand_app_name(config::APP_NAME.read().unwrap().as_str())
+}
+
+#[cfg(test)]
+mod brand_tests {
+    use super::is_brand_app_name;
+
+    #[test]
+    fn detects_only_the_four_brands() {
+        for name in ["MEDALRemoto", "CiboxRemoto", "CrossRemoto", "CentralSuporte"] {
+            assert!(is_brand_app_name(name), "{name}");
+        }
+        for name in ["RustDesk", "", "medalremoto", "CentralSuporte2"] {
+            assert!(!is_brand_app_name(name), "{name}");
+        }
+    }
+}
+
 pub mod input {
     pub const MOUSE_TYPE_MOVE: i32 = 0;
     pub const MOUSE_TYPE_DOWN: i32 = 1;
