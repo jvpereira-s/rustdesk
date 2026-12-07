@@ -5954,12 +5954,17 @@ impl Connection {
     }
 
     fn get_auto_disconenct_timer() -> Option<(Instant, u64)> {
-        auto_disconnect_minutes(
-            crate::common::is_brand_build(),
-            &Config::get_option("allow-auto-disconnect"),
-            &Config::get_option("auto-disconnect-timeout"),
-        )
-        .map(|minute| (Instant::now(), minute))
+        if Config::get_option("allow-auto-disconnect") == "Y" {
+            let mut minute: u64 = Config::get_option("auto-disconnect-timeout")
+                .parse()
+                .unwrap_or(10);
+            if minute == 0 {
+                minute = 10;
+            }
+            Some((Instant::now(), minute))
+        } else {
+            None
+        }
     }
 
     fn update_auto_disconnect_timer(&mut self) {
@@ -6620,38 +6625,6 @@ pub fn claim_pending_switch_sides_uuid(id: &str, uuid: &uuid::Uuid) -> bool {
         }
     }
     false
-}
-
-// Brand builds never end an authenticated session on idle, even when an older install left
-// allow-auto-disconnect=Y behind.
-fn auto_disconnect_minutes(brand: bool, allow: &str, timeout: &str) -> Option<u64> {
-    if brand || allow != "Y" {
-        return None;
-    }
-    match timeout.parse::<u64>() {
-        Ok(minute) if minute != 0 => Some(minute),
-        _ => Some(10),
-    }
-}
-
-#[cfg(test)]
-mod auto_disconnect_tests {
-    use super::auto_disconnect_minutes;
-
-    #[test]
-    fn brand_ignores_legacy_auto_disconnect() {
-        assert_eq!(auto_disconnect_minutes(true, "Y", "1"), None);
-        assert_eq!(auto_disconnect_minutes(true, "Y", ""), None);
-    }
-
-    #[test]
-    fn unbranded_keeps_upstream_timer() {
-        assert_eq!(auto_disconnect_minutes(false, "Y", "5"), Some(5));
-        assert_eq!(auto_disconnect_minutes(false, "Y", "0"), Some(10));
-        assert_eq!(auto_disconnect_minutes(false, "Y", "abc"), Some(10));
-        assert_eq!(auto_disconnect_minutes(false, "N", "5"), None);
-        assert_eq!(auto_disconnect_minutes(false, "", "5"), None);
-    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -71,13 +71,32 @@ pub fn is_brand_app_name(app_name: &str) -> bool {
     )
 }
 
-pub fn is_brand_build() -> bool {
-    is_brand_app_name(config::APP_NAME.read().unwrap().as_str())
+fn apply_brand_session_policy(app_name: &str, overrides: &mut HashMap<String, String>) {
+    if is_brand_app_name(app_name) {
+        overrides.insert("allow-auto-disconnect".to_owned(), "N".to_owned());
+    }
 }
 
 #[cfg(test)]
 mod brand_tests {
-    use super::is_brand_app_name;
+    use super::{apply_brand_session_policy, is_brand_app_name, HashMap};
+
+    #[test]
+    fn brand_policy_forces_auto_disconnect_off() {
+        for name in ["MEDALRemoto", "CiboxRemoto", "CrossRemoto", "CentralSuporte"] {
+            let mut overrides = HashMap::from([
+                ("allow-auto-disconnect".to_owned(), "Y".to_owned()),
+                ("other-option".to_owned(), "kept".to_owned()),
+            ]);
+            apply_brand_session_policy(name, &mut overrides);
+            assert_eq!(overrides["allow-auto-disconnect"], "N", "{name}");
+            assert_eq!(overrides["other-option"], "kept", "{name}");
+        }
+        let mut overrides =
+            HashMap::from([("allow-auto-disconnect".to_owned(), "Y".to_owned())]);
+        apply_brand_session_policy("RustDesk", &mut overrides);
+        assert_eq!(overrides["allow-auto-disconnect"], "Y");
+    }
 
     #[test]
     fn detects_only_the_four_brands() {
@@ -2717,6 +2736,8 @@ pub fn read_custom_client(config: &str) {
             true,
         );
     }
+    let app_name = get_app_name();
+    apply_brand_session_policy(&app_name, &mut config::OVERWRITE_SETTINGS.write().unwrap());
     for (k, v) in data {
         if let Some(v) = v.as_str() {
             config::HARD_SETTINGS
