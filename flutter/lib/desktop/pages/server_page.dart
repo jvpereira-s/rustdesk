@@ -1079,10 +1079,10 @@ class _CmControlPanel extends StatelessWidget {
             'Y';
     final showAccept = model.approveMode != 'password';
     final supportResources = [
-      if (client.supportResources & 1 != 0) translate('Transfer file'),
-      if (client.supportResources & 2 != 0) translate('View camera'),
-      if (client.supportResources & 4 != 0) translate('Terminal'),
-      if (client.supportResources & 8 != 0) translate('TCP tunneling'),
+      if ((client.supportResources & 1) != 0) translate('Transfer file'),
+      if ((client.supportResources & 2) != 0) translate('View camera'),
+      if ((client.supportResources & 4) != 0) translate('Terminal'),
+      if ((client.supportResources & 8) != 0) translate('TCP tunneling'),
     ];
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,

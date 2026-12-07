@@ -2970,9 +2970,9 @@ impl LoginConfigHandler {
         let conn_token = conn_token
             .map(|x| serde_json::from_str::<ConnToken>(&x).ok())
             .flatten();
+        self.support_session = conn_token.as_ref().is_some_and(|token| token.support_session);
         let mut sid = 0;
         if let Some(token) = conn_token {
-            self.support_session = token.support_session;
             sid = token.session_id;
             self.password = token.password; // use as last password
             self.password_source = token.password_source;
@@ -4732,7 +4732,9 @@ pub async fn handle_hash(
             Vec::new(),
             trust,
             peer,
-        ).await {
+        )
+        .await
+        {
             interface.on_error(&error.to_string());
             return false;
         }
