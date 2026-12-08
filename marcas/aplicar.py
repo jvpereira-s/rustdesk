@@ -66,6 +66,9 @@ def aplicar(marca):
     # logo da tela principal (common.dart: assets/logo_light.png, logo_dark.png, logo.png)
     for n in ['logo.png', 'logo_light.png', 'logo_dark.png']:
         copiar(g(n), f'flutter/assets/{n}')
+    # simbolos pequenos das empresas (PCRemoto-<Empresa>.exe; src/empresa.rs e desktop_home_page)
+    for e in ['cibox', 'medal', 'cross']:
+        copiar(caminho('marcas', 'empresas', f'{e}.png'), f'flutter/assets/empresa-{e}.png')
 
     empresa = nome.replace(' Remoto', '')
     descricao = f'{nome} - acesso remoto'
