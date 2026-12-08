@@ -2387,7 +2387,7 @@ pub fn option_synced() -> bool {
 }
 
 pub fn main_is_installed() -> SyncReturn<bool> {
-    SyncReturn(is_installed())
+    SyncReturn(crate::ui_interface::is_installed_for_ui())
 }
 
 pub fn main_init_input_source() -> SyncReturn<()> {
@@ -2470,6 +2470,14 @@ pub fn install_run_without_install() {
 }
 
 pub fn install_install_me(options: String, path: String) {
+    // The Windows install page is always the per-user, non-elevated flow, also for an explicit
+    // `--install`. The machine-wide upgrade is started by `update_me` with the stored options.
+    #[cfg(windows)]
+    {
+        let _ = (options, path);
+        crate::ui_interface::install_me_for_current_user();
+    }
+    #[cfg(not(windows))]
     install_me(options, path, false, false);
 }
 
@@ -2843,6 +2851,15 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
             }
         };
         return SyncReturn(response.to_string());
+    }
+    if key == "is-user-only-install" {
+        // A machine install takes precedence: only report a per-user install
+        // when no machine-wide install exists.
+        #[cfg(windows)]
+        let value = crate::platform::is_user_installed() && !crate::platform::is_installed();
+        #[cfg(not(windows))]
+        let value = false;
+        return SyncReturn(value.to_string());
     }
     // Metadata verification performs blocking network requests. Keep this key on
     // the asynchronous FFI path to avoid blocking the calling Flutter isolate.

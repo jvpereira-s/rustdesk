@@ -123,6 +123,70 @@ pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool) 
     });
 }
 
+#[cfg(windows)]
+pub fn install_me_for_current_user() {
+    std::thread::spawn(move || {
+        if config::is_disable_installation() {
+            std::process::exit(0);
+        }
+        loop {
+            match crate::platform::install_for_current_user() {
+                Ok(path) => {
+                    log::info!("Installed for current user at {}", path.display());
+                    user_install_message_box(
+                        &format!(
+                            "{}\n\n{}\n\nAbra o programa pelo atalho do Menu Iniciar ou da Área de Trabalho. Esta cópia portátil será encerrada.",
+                            crate::client::translate("Installation Successful!".to_owned()),
+                            path.display()
+                        ),
+                        winapi::um::winuser::MB_OK | winapi::um::winuser::MB_ICONINFORMATION,
+                    );
+                    std::process::exit(0);
+                }
+                Err(err) => {
+                    log::error!("Per-user installation failed: {err:#}");
+                    let choice = user_install_message_box(
+                        &format!(
+                            "{}\n{err:#}",
+                            crate::client::translate("Installation failed!".to_owned())
+                        ),
+                        winapi::um::winuser::MB_RETRYCANCEL | winapi::um::winuser::MB_ICONERROR,
+                    );
+                    if choice != winapi::um::winuser::IDRETRY {
+                        // Cancel only ends this install thread; the app keeps running.
+                        return;
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+pub(crate) fn user_install_message_box(text: &str, flags: u32) -> i32 {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::um::winuser::{MessageBoxW, MB_SETFOREGROUND, MB_TOPMOST};
+    if std::env::var("NO_DIALOG").unwrap_or_default() == "Y" {
+        return 0;
+    }
+    let wide = |s: &str| {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(Some(0))
+            .collect::<Vec<u16>>()
+    };
+    let text = wide(text);
+    let caption = wide(&crate::get_app_name());
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            flags | MB_SETFOREGROUND | MB_TOPMOST,
+        )
+    }
+}
+
 #[inline]
 pub fn update_me(_path: String) {
     goto_install();
@@ -591,6 +655,14 @@ pub fn is_installed() -> bool {
     false
 }
 
+pub fn is_installed_for_ui() -> bool {
+    #[cfg(windows)]
+    if crate::platform::is_user_installed() {
+        return true;
+    }
+    is_installed()
+}
+
 #[inline]
 pub fn is_share_rdp() -> bool {
     #[cfg(windows)]
@@ -611,7 +683,13 @@ pub fn is_installed_lower_version() -> bool {
     return false;
     #[cfg(windows)]
     {
-        let b = crate::platform::windows::get_reg("BuildDate");
+        let b = if crate::platform::is_installed() {
+            crate::platform::windows::get_reg("BuildDate")
+        } else if crate::platform::is_user_installed() {
+            crate::platform::user_install_build_date()
+        } else {
+            return false;
+        };
         return crate::BUILD_DATE.cmp(&b).is_gt();
     }
 }

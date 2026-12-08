@@ -830,5 +830,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Request approval", "Solicitar aprovação"),
         ("Forever", "Para sempre"),
         ("The remote computer stopped responding", "O computador remoto parou de responder"),
+        ("Share this ID and password with whoever will connect.", "Informe este ID e a senha a quem vai acessar."),
+        ("Share this ID and accept the request when it appears.", "Informe este ID e aceite o pedido quando ele aparecer."),
+        ("Share this ID and password, or accept the request when it appears.", "Informe este ID e a senha, ou aceite o pedido quando ele aparecer."),
+        ("Leave installed on this computer", "Deixar instalado neste computador"),
+        ("It stays installed only for your Windows user, with shortcuts on the desktop and Start menu, and starts minimized when you sign in.", "Fica instalado só para o seu usuário do Windows, com atalhos na Área de Trabalho e no Menu Iniciar, e abre minimizado quando você entrar no Windows."),
     ].iter().cloned().collect();
 }

@@ -102,6 +102,11 @@ mod installer_handoff;
 mod installer_shell;
 mod verified_update;
 mod msi_registry;
+mod user_install;
+pub use user_install::{
+    cleanup_user_install_leftovers, install_for_current_user, is_current_user_install_exe,
+    is_user_installed, uninstall_for_current_user, user_install_build_date,
+};
 pub(crate) use acl::current_process_user_sid_string;
 pub use acl::{
     set_path_permission, set_path_permission_for_portable_service_shmem_dir,

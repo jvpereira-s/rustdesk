@@ -161,7 +161,11 @@ async fn start_hbbs_sync_async() {
                     if !strategy_name.is_empty() {
                         v[keys::OPTION_PRESET_STRATEGY_NAME] = json!(strategy_name);
                     }
-                    let device_group_name = get_builtin_option(keys::OPTION_PRESET_DEVICE_GROUP_NAME);
+                    // PCRemoto: com a empresa vinda do nome do executável, o computador entra
+                    // direto no grupo dela; sem ela, no grupo da configuração assinada.
+                    let device_group_name = crate::empresa::grupo()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| get_builtin_option(keys::OPTION_PRESET_DEVICE_GROUP_NAME));
                     if !device_group_name.is_empty() {
                         v[keys::OPTION_PRESET_DEVICE_GROUP_NAME] = json!(device_group_name);
                     }

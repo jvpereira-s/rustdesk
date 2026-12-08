@@ -64,6 +64,9 @@ class _InstallPageBody extends StatefulWidget {
 class _InstallPageBodyState extends State<_InstallPageBody>
     with WindowListener {
   static const _printerStatusTimeout = Duration(seconds: 5);
+  // installInstallMe returns before the backend finishes; on failure it shows
+  // a warning and keeps this window open, so the buttons must come back.
+  static const _perUserRetryDelay = Duration(seconds: 15);
 
   late final TextEditingController controller;
   final RxBool startmenu = true.obs;
@@ -111,7 +114,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   void initState() {
     windowManager.addListener(this);
     super.initState();
-    if (printer.value) {
+    if (printer.value && !isWindows) {
       _loadPrinterStatus();
     }
   }
@@ -157,6 +160,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   Widget build(BuildContext context) {
     final double em = 13;
     final isDarkTheme = MyTheme.currentThemeMode() == ThemeMode.dark;
+    if (isWindows) return buildPerUser(context, em, isDarkTheme);
     return Scaffold(
         backgroundColor: null,
         body: SingleChildScrollView(
@@ -295,6 +299,121 @@ class _InstallPageBodyState extends State<_InstallPageBody>
             ],
           ).paddingSymmetric(horizontal: 4 * em, vertical: 3 * em),
         ));
+  }
+
+  Widget buildPerUser(BuildContext context, double em, bool isDarkTheme) {
+    return Scaffold(
+        backgroundColor: null,
+        body: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(translate('Installation'),
+                  style: Theme.of(context).textTheme.headlineMedium),
+              Text(
+                translate(
+                    'It stays installed only for your Windows user, with shortcuts on the desktop and Start menu, and starts minimized when you sign in.'),
+                style: const TextStyle(fontSize: 14, height: 1.5),
+              ).marginOnly(top: 2 * em),
+              Container(
+                  padding: EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDarkTheme
+                        ? Color.fromARGB(135, 87, 87, 90)
+                        : Colors.grey[100],
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 32)
+                          .marginOnly(right: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(translate('agreement_tip'))
+                                .marginOnly(bottom: em),
+                            InkWell(
+                              hoverColor: Colors.transparent,
+                              onTap: () => launchUrlString(
+                                  'https://rustdesk.com/privacy.html'),
+                              child: Tooltip(
+                                message: 'https://rustdesk.com/privacy.html',
+                                child: Row(children: [
+                                  Icon(Icons.launch_outlined, size: 16)
+                                      .marginOnly(right: 5),
+                                  Text(
+                                    translate('End-user license agreement'),
+                                    style: const TextStyle(
+                                        decoration: TextDecoration.underline),
+                                  )
+                                ]),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    ],
+                  )).marginSymmetric(vertical: 2 * em),
+              Row(
+                children: [
+                  Expanded(
+                    // NOT use Offstage to wrap LinearProgressIndicator
+                    child: Obx(() => showProgress.value
+                        ? LinearProgressIndicator().marginOnly(right: 10)
+                        : Offstage()),
+                  ),
+                  Obx(
+                    () => OutlinedButton.icon(
+                      icon: Icon(Icons.close_rounded, size: 16),
+                      label: Text(translate('Cancel')),
+                      onPressed: cancelEnabled.value
+                          ? () => windowManager.close()
+                          : null,
+                      style: buttonStyle,
+                    ).marginOnly(right: 10),
+                  ),
+                  Obx(
+                    () => ElevatedButton.icon(
+                      icon: Icon(Icons.done_rounded, size: 16),
+                      label: Text(translate('Accept and Install')),
+                      onPressed: btnEnabled.value ? installPerUser : null,
+                      style: buttonStyle,
+                    ),
+                  ),
+                  Offstage(
+                    offstage: bind.installShowRunWithoutInstall(),
+                    child: Obx(
+                      () => OutlinedButton.icon(
+                        icon: Icon(Icons.screen_share_outlined, size: 16),
+                        label: Text(translate('Run without install')),
+                        onPressed: btnEnabled.value
+                            ? () => bind.installRunWithoutInstall()
+                            : null,
+                        style: buttonStyle,
+                      ).marginOnly(left: 10),
+                    ),
+                  ),
+                ],
+              )
+            ],
+          ).paddingSymmetric(horizontal: 4 * em, vertical: 3 * em),
+        ));
+  }
+
+  void installPerUser() {
+    if (!btnEnabled.value) return;
+    btnEnabled.value = false;
+    cancelEnabled.value = false;
+    showProgress.value = true;
+    bind.installInstallMe(options: '', path: '');
+    Future.delayed(_perUserRetryDelay, () {
+      if (!mounted) return;
+      showProgress.value = false;
+      btnEnabled.value = true;
+      cancelEnabled.value = true;
+    });
   }
 
   Future<void> install() async {

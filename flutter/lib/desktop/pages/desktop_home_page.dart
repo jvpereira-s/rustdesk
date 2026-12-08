@@ -89,7 +89,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         alignment: Alignment.center,
         child: loadLogo(),
       ),
+      buildEmpresa(),
       buildTip(context),
+      if (!isOutgoingOnly && isWindows) buildShareHint(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
       FutureBuilder<Widget>(
@@ -386,6 +388,93 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
+  // PCRemoto (08/12/2026): o nome do programa e sempre PCRemoto; quando o arquivo veio do link
+  // de um chamado (PCRemoto-<Empresa>.exe), um simbolo pequeno mostra de qual empresa e o
+  // atendimento. A empresa e guardada pelo Rust (src/empresa.rs) na opcao pcremoto-empresa.
+  Widget buildEmpresa() {
+    const empresas = {'cibox': 'Cibox', 'medal': 'MEDAL', 'cross': 'Cross'};
+    final chave = bind.mainGetOptionSync(key: 'pcremoto-empresa');
+    final nome = empresas[chave];
+    if (nome == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Image.asset('assets/empresa-$chave.png',
+                width: 18, height: 18, filterQuality: FilterQuality.medium),
+          ),
+          const SizedBox(width: 6),
+          Text('Atendimento $nome',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: Theme.of(context).hintColor)),
+        ],
+      ),
+    );
+  }
+
+  Widget buildShareHint(BuildContext context) {
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Consumer<ServerModel>(
+        builder: (context, model, child) {
+          final String hint;
+          if (model.approveMode == 'click') {
+            hint = 'Share this ID and accept the request when it appears.';
+          } else if (model.approveMode == 'password') {
+            hint = 'Share this ID and password with whoever will connect.';
+          } else {
+            hint =
+                'Share this ID and password, or accept the request when it appears.';
+          }
+          return Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(left: 20, right: 16, bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: MyTheme.accent.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              translate(hint),
+              style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: MyTheme.accent),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // The machine update path (mainUpdateMe / handleUpdate) elevates; a per-user
+  // install is upgraded by re-running the non-elevated install page instead.
+  bool _isPerUserInstall() {
+    return bind.mainGetCommonSync(key: 'is-user-only-install') == 'true';
+  }
+
+  Widget buildLeaveInstalledAction() {
+    if (bind.mainGetBuildinOption(key: kOptionHideHelpCards) == 'Y') {
+      return const SizedBox();
+    }
+    return Align(
+      alignment: Alignment.center,
+      child: TextButton.icon(
+        icon: const Icon(Icons.download_done_outlined, size: 16),
+        label: Text(translate('Leave installed on this computer')),
+        onPressed: () async {
+          await rustDeskWinManager.closeAllSubWindows();
+          bind.mainGotoInstall();
+        },
+      ),
+    ).marginOnly(top: 16, left: 12, right: 12);
+  }
+
   buildTip(BuildContext context) {
     final isOutgoingOnly = bind.isOutgoingOnly();
     return Padding(
@@ -432,7 +521,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         updateUrl.isNotEmpty &&
         !isCardClosed &&
         bind.mainUriPrefixSync().contains('rustdesk')) {
-      final isToUpdate = (isWindows || isMacOS) && bind.mainIsInstalled();
+      final isToUpdate = (isWindows || isMacOS) &&
+          bind.mainIsInstalled() &&
+          !(isWindows && _isPerUserInstall());
       String btnText = isToUpdate ? 'Update' : 'Download';
       GestureTapCallback onPressed = () async {
         final Uri url = Uri.parse('https://rustdesk.com/download');
@@ -460,18 +551,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
     if (isWindows && !bind.isDisableInstallation()) {
       if (!bind.mainIsInstalled()) {
-        return buildInstallCard(
-            "", bind.isOutgoingOnly() ? "" : "install_tip", "Install",
-            () async {
-          await rustDeskWinManager.closeAllSubWindows();
-          bind.mainGotoInstall();
-        });
+        return buildLeaveInstalledAction();
       } else if (bind.mainIsInstalledLowerVersion()) {
+        final isPerUser = _isPerUserInstall();
         return buildInstallCard(
             "Status", "Your installation is lower version.", "Click to upgrade",
             () async {
           await rustDeskWinManager.closeAllSubWindows();
-          bind.mainUpdateMe();
+          if (isPerUser) {
+            bind.mainGotoInstall();
+          } else {
+            bind.mainUpdateMe();
+          }
         });
       }
     } else if (isMacOS) {

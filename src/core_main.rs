@@ -47,6 +47,9 @@ pub fn core_main() -> Option<CoreMainAction> {
         return None;
     }
     crate::load_custom_client();
+    // PCRemoto: PCRemoto-<Empresa>.exe guarda a empresa (símbolo e grupo inicial no console).
+    #[cfg(windows)]
+    crate::empresa::registrar_do_executavel();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
         // return None to terminate the process
@@ -205,6 +208,18 @@ pub fn core_main() -> Option<CoreMainAction> {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
     }
+    #[cfg(all(windows, feature = "flutter"))]
+    if args.first().map(String::as_str) == Some("--usuario-bandeja") {
+        if !crate::platform::is_current_user_install_exe() {
+            log::error!("--usuario-bandeja is only accepted from the per-user installed executable");
+            return None;
+        }
+        crate::platform::try_remove_temp_update_files();
+        hbb_common::config::PeerConfig::preload_peers();
+        flutter_args.push("--usuario-bandeja".to_owned());
+        std::thread::spawn(move || crate::start_server(false, false));
+        return Some(CoreMainAction::StartUi(flutter_args));
+    }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
         #[cfg(target_os = "macos")]
         {
@@ -238,6 +253,25 @@ pub fn core_main() -> Option<CoreMainAction> {
             if args[0] == "--uninstall" {
                 if let Err(err) = platform::uninstall_me(true) {
                     log::error!("Failed to uninstall: {}", err);
+                }
+                return None;
+            } else if args[0] == "--uninstall-user" {
+                if !platform::is_current_user_install_exe() {
+                    log::error!("--uninstall-user rejected: not running from the current user's install");
+                    #[cfg(windows)]
+                    crate::ui_interface::user_install_message_box(
+                        "A desinstalação precisa ser iniciada pela instalação deste usuário.",
+                        winapi::um::winuser::MB_OK | winapi::um::winuser::MB_ICONERROR,
+                    );
+                    return None;
+                }
+                if let Err(err) = platform::uninstall_for_current_user() {
+                    log::error!("Failed to uninstall for current user: {err:#}");
+                    #[cfg(windows)]
+                    crate::ui_interface::user_install_message_box(
+                        &format!("Não foi possível desinstalar: {err}"),
+                        winapi::um::winuser::MB_OK | winapi::um::winuser::MB_ICONERROR,
+                    );
                 }
                 return None;
             } else if args[0] == "--update" {
