@@ -1,5 +1,5 @@
 # Confere que os arquivos indicados têm assinatura Authenticode válida, com carimbo de tempo,
-# encadeada na raiz MEDAL (marcas/certificado/MEDAL-raiz-assinatura.cer). Arquivos de terceiros
+# encadeada na raiz PCRemoto (marcas/certificado/PCRemoto-raiz-assinatura.cer). Arquivos de terceiros
 # com assinatura válida própria (drivers, DLLs da Microsoft) também são aceitos.
 #
 #   pwsh marcas/conferir-assinatura.ps1 -Caminhos ./rustdesk, ./saida -Recursivo
@@ -8,7 +8,7 @@
 param(
   [Parameter(Mandatory = $true)][string[]]$Caminhos,
   [switch]$Recursivo,
-  [string]$Raiz = (Join-Path $PSScriptRoot 'certificado\MEDAL-raiz-assinatura.cer')
+  [string]$Raiz = (Join-Path $PSScriptRoot 'certificado\PCRemoto-raiz-assinatura.cer')
 )
 $ErrorActionPreference = 'Stop'
 $raizCert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $Raiz
@@ -30,6 +30,6 @@ foreach ($a in $arquivos) {
     $nossos++
   }
 }
-"conferidos: $(@($arquivos).Count) arquivo(s), $nossos com a assinatura MEDAL"
+"conferidos: $(@($arquivos).Count) arquivo(s), $nossos com a assinatura PCRemoto"
 if ($falhas.Count) { $falhas | ForEach-Object { "FALHA $_" }; throw "$($falhas.Count) arquivo(s) sem assinatura válida" }
-if (-not $nossos) { throw 'nenhum arquivo com a assinatura MEDAL' }
+if (-not $nossos) { throw 'nenhum arquivo com a assinatura PCRemoto' }

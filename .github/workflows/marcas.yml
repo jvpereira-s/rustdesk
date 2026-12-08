@@ -44,7 +44,7 @@ jobs:
     needs: [generate-bridge, topmost]
     runs-on: windows-2022
     env:
-      # Assinatura de código MEDAL (certificado interno). Sem os secrets, o build manual sai
+      # Assinatura de código PCRemoto (certificado interno). Sem os secrets, o build manual sai
       # sem assinatura e a tag de release falha.
       WIN_SIGN_PFX_B64: ${{ secrets.WIN_SIGN_PFX_B64 }}
       WIN_SIGN_PFX_SENHA: ${{ secrets.WIN_SIGN_PFX_SENHA }}
@@ -217,7 +217,7 @@ jobs:
           ./marcas/assinar.ps1 -Caminhos (Get-ChildItem ./saida -File | Where-Object Extension -in '.exe','.msi').FullName
           # A raiz interna entra só neste runner descartável, para validar a cadeia como num PC
           # da equipe que tenha instalado o certificado.
-          Import-Certificate -FilePath ./marcas/certificado/MEDAL-raiz-assinatura.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath ./marcas/certificado/PCRemoto-raiz-assinatura.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
           ./marcas/conferir-assinatura.ps1 -Caminhos ./rustdesk -Recursivo
           ./marcas/conferir-assinatura.ps1 -Caminhos ./saida
           if (-not (Test-Path "./saida/$($env:MARCA_INTERNO).msi")) { Write-Error "MSI ausente"; exit 1 }

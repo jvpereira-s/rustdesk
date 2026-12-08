@@ -1,7 +1,7 @@
 # Assina com Authenticode (SHA-256 + carimbo de tempo) os arquivos indicados.
 #
 #   pwsh marcas/assinar.ps1 -Caminhos ./rustdesk -Recursivo     # exe/dll do app ainda sem assinatura
-#   pwsh marcas/assinar.ps1 -Caminhos ./saida/MEDALRemoto.exe, ./saida/MEDALRemoto.msi
+#   pwsh marcas/assinar.ps1 -Caminhos ./saida/PCRemoto.exe, ./saida/PCRemoto.msi
 #
 # Certificado: PFX em base64 na variável WIN_SIGN_PFX_B64 e senha em WIN_SIGN_PFX_SENHA
 # (secrets do repositório). Arquivos que já têm assinatura válida de terceiros (drivers,
