@@ -1,4 +1,4 @@
-"""Aplica uma marca (cibox, medal, cross ou central) na árvore do RustDesk, antes da compilação.
+"""Aplica uma marca (pcremoto; cibox, medal, cross e central ficaram como histórico) na árvore do RustDesk, antes da compilação.
 
     python marcas/aplicar.py cibox            # troca ícones, logos e textos do executável
     python marcas/aplicar.py cibox --env      # e imprime RD_MARCA_CONFIG=... para o $GITHUB_ENV
@@ -102,7 +102,7 @@ def aplicar(marca):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2 or sys.argv[1] not in ('cibox', 'medal', 'cross', 'central'):
+    if len(sys.argv) < 2 or sys.argv[1] not in ('pcremoto', 'cibox', 'medal', 'cross', 'central'):
         raise SystemExit(__doc__)
     nome, interno, config = aplicar(sys.argv[1])
     if '--env' in sys.argv:

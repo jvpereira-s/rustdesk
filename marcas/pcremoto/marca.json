@@ -1,0 +1,8 @@
+{
+  "marca": "pcremoto",
+  "nome": "PCRemoto",
+  "interno": "PCRemoto",
+  "grupo": "Novos computadores",
+  "servidor": "centralsuporte.medalbrasil.com.br",
+  "api-server": "https://centralsuporte.medalbrasil.com.br/acesso-remoto"
+}

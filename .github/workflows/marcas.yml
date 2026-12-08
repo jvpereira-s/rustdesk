@@ -1,4 +1,6 @@
-# Compila os apps com marca (Cibox Remoto, MEDAL Remoto, Cross Remoto) para Windows x64.
+# Compila o PCRemoto para Windows x64: ferramenta única e genérica, a mesma para os clientes
+# da Cibox, MEDAL e Cross e para os técnicos (decisão do João, 08/12/2026). As pastas
+# marcas/cibox, medal, cross e central ficam só como histórico.
 #
 # Disparo: manual (Actions > "Apps com marca" > Run workflow) ou tag "marcas-<versão>",
 # que também publica uma release com os instaladores.
@@ -49,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        marca: [cibox, medal, cross, central]
+        marca: [pcremoto]
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -244,5 +246,5 @@ jobs:
           ls -la ./saida
           (cd saida && sha256sum * > SHA256SUMS.txt)
           gh release create "${GITHUB_REF_NAME}" ./saida/* --repo "$GITHUB_REPOSITORY" \
-            --title "Apps com marca ${GITHUB_REF_NAME#marcas-}" \
-            --notes "Cibox Remoto, MEDAL Remoto, Cross Remoto e Central de Suporte (técnicos) para Windows x64, baseados no RustDesk ${VERSION} (AGPL-3.0). Código-fonte: este repositório, ramo marcas."
+            --title "PCRemoto ${GITHUB_REF_NAME#marcas-}" \
+            --notes "PCRemoto para Windows x64, baseados no RustDesk ${VERSION} (AGPL-3.0). Código-fonte: este repositório, ramo marcas."
