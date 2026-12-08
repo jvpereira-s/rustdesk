@@ -686,7 +686,7 @@ pub fn is_installed_lower_version() -> bool {
         let b = if crate::platform::is_installed() {
             crate::platform::windows::get_reg("BuildDate")
         } else if crate::platform::is_user_installed() {
-            crate::platform::user_install_build_date()
+            crate::platform::user_install_build_date().unwrap_or_default()
         } else {
             return false;
         };

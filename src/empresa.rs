@@ -40,7 +40,7 @@ pub fn registrar_do_executavel() {
         });
     if let Some(chave) = nome.as_deref().and_then(do_nome) {
         if Config::get_option(OPCAO) != chave {
-            log::info!("PCRemoto: empresa {chave} pelo nome do executável");
+            hbb_common::log::info!("PCRemoto: empresa {chave} pelo nome do executável");
             Config::set_option(OPCAO.to_owned(), chave.to_owned());
         }
     }
